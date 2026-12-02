@@ -23,6 +23,7 @@ import { interpretarDeclaracao, chaveCompetencia, paraNumero } from '../lib/apur
 import { competenciasDasDevedoras, interpretarSituacaoFiscal, pareceTerDebitos } from '../lib/situacaoFiscal';
 import { interpretarGuia } from '../lib/guias';
 import { lerImagensDeGuias } from '../lib/leituraImagem';
+import { iniciarNuvem, type EstadoNuvem } from '../lib/nuvem';
 import {
   atualizarApuracao,
   atualizarEmpresa,
@@ -32,6 +33,8 @@ import {
   incluirGuias,
   removerGuia,
   incluirSituacaoFiscal,
+  gravarCarteira,
+  mesclarCarteiras,
   isoParaBr,
   listarCarteira,
   nomeMes,
@@ -807,6 +810,38 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
   const [copiado, setCopiado] = useState(false);
   const [arrastando, setArrastando] = useState(false);
   const [lendoImagem, setLendoImagem] = useState(false);
+  const [estadoNuvem, setEstadoNuvem] = useState<{ estado: EstadoNuvem; detalhe?: string }>({ estado: 'conectando' });
+
+  // Cópia na conta Claude: une o que está no navegador com o que já está salvo na conta.
+  useEffect(() => {
+    let ativo = true;
+    iniciarNuvem(listarCarteira(), (estado, detalhe) => ativo && setEstadoNuvem({ estado, detalhe })).then((unida) => {
+      if (!ativo || !unida) return;
+      setCarteira(unida);
+      setCnpjSel((atual) => atual ?? unida[0]?.cnpj ?? null);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  async function baixarBackup() {
+    const downloads = (await (window as unknown as { claude?: { use: (n: string) => Promise<unknown> } }).claude?.use('downloads')) as
+      | { save: (r: { filename: string; data: string }) => Promise<unknown> }
+      | null
+      | undefined;
+    if (!downloads) {
+      setAvisos(['Backup em arquivo indisponível nesta visualização.']);
+      return;
+    }
+    try {
+      const hoje = new Date().toISOString().slice(0, 10);
+      await downloads.save({ filename: `backup-relatorios-eleven-${hoje}.json`, data: JSON.stringify(carteira, null, 1) });
+    } catch (e) {
+      const code = (e as { code?: string })?.code;
+      if (code !== 'declined') setAvisos(['Não foi possível gerar o arquivo de backup.']);
+    }
+  }
   const inputRef = useRef<HTMLInputElement>(null);
 
   const empresa = carteira.find((e) => e.cnpj === cnpjSel) ?? carteira[0];
@@ -824,6 +859,26 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
     if (!arquivos || arquivos.length === 0) return;
     setCarregando(true);
     setAvisos([]);
+    const backups = Array.from(arquivos).filter((f) => f.name.toLowerCase().endsWith('.json'));
+    if (backups.length > 0) {
+      let unida = carteira;
+      for (const f of backups) {
+        try {
+          const dados = JSON.parse(await f.text());
+          if (Array.isArray(dados)) unida = mesclarCarteiras(unida, dados as CarteiraEmpresa[]);
+        } catch {
+          setAvisos([`${f.name}: arquivo de backup inválido.`]);
+        }
+      }
+      setCarteira(gravarCarteira(unida));
+      setCnpjSel((atual) => atual ?? unida[0]?.cnpj ?? null);
+      arquivos = Array.from(arquivos).filter((f) => !f.name.toLowerCase().endsWith('.json'));
+      if (arquivos.length === 0) {
+        setCarregando(false);
+        if (inputRef.current) inputRef.current.value = '';
+        return;
+      }
+    }
     const imagens = Array.from(arquivos).filter((f) => f.type.startsWith('image/'));
     arquivos = Array.from(arquivos).filter((f) => !f.type.startsWith('image/'));
     const lidas: ApuracaoPgdas[] = [];
@@ -1127,7 +1182,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
         }}
       >
         {carregando ? <Loader2 className="h-7 w-7 animate-spin text-brand-600" /> : <FileUp className="h-7 w-7 text-stone-400" />}
-        <p className="text-sm font-medium text-stone-700">Arraste aqui PGDAS-D, Situação Fiscal, DARF do INSS ou guia do FGTS</p>
+        <p className="text-sm font-medium text-stone-700">Arraste aqui PGDAS-D, Situação Fiscal, DARF do INSS, guia do FGTS ou um backup (.json)</p>
         <p className="text-xs text-stone-500">
           Também aceita print de tela (PNG/JPG): arraste a imagem ou cole com Ctrl+V. {lendoImagem && <strong className="text-brand-700">Lendo a imagem com o Claude…</strong>}
         </p>
@@ -1141,7 +1196,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
         <input
           ref={inputRef}
           type="file"
-          accept="application/pdf,image/png,image/jpeg,image/webp"
+          accept="application/pdf,image/png,image/jpeg,image/webp,application/json,.json"
           multiple
           className="hidden"
           onChange={(e) => processarArquivos(e.target.files)}
@@ -1158,6 +1213,29 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
           ))}
         </div>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-50 px-3 py-2 text-xs">
+        <span
+          className={
+            estadoNuvem.estado === 'sincronizado' || estadoNuvem.estado === 'salvando'
+              ? 'text-emerald-700'
+              : estadoNuvem.estado === 'erro'
+                ? 'text-rose-700'
+                : 'text-stone-600'
+          }
+        >
+          {estadoNuvem.estado === 'sincronizado' && 'Dados salvos na sua conta Claude: aparecem em qualquer computador e não somem se o navegador for limpo.'}
+          {estadoNuvem.estado === 'salvando' && 'Salvando na sua conta Claude…'}
+          {estadoNuvem.estado === 'conectando' && 'Conectando à sua conta Claude…'}
+          {estadoNuvem.estado === 'indisponivel' && 'Dados salvos só neste navegador. Baixe um backup de vez em quando.'}
+          {estadoNuvem.estado === 'erro' && (estadoNuvem.detalhe ?? 'Falha ao salvar na sua conta.')}
+        </span>
+        {carteira.length > 0 && (
+          <button onClick={baixarBackup} className="rounded border border-stone-300 bg-white px-2 py-1 text-stone-700 hover:bg-stone-100">
+            Baixar backup (.json)
+          </button>
+        )}
+      </div>
 
       <FormGuiaManual
         key={empresa?.cnpj ?? 'nova'}

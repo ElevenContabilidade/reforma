@@ -16,13 +16,61 @@ export function listarCarteira(): CarteiraEmpresa[] {
   }
 }
 
-function gravarCarteira(lista: CarteiraEmpresa[]): CarteiraEmpresa[] {
+// Cópia na nuvem (conta Claude do usuário), registrada por ./nuvem.ts.
+let aoGravar: ((lista: CarteiraEmpresa[]) => void) | null = null;
+export function definirSincronizador(fn: ((lista: CarteiraEmpresa[]) => void) | null) {
+  aoGravar = fn;
+}
+
+/** Grava só no navegador (sem disparar a cópia na nuvem). */
+export function gravarLocal(lista: CarteiraEmpresa[]): CarteiraEmpresa[] {
   try {
     localStorage.setItem(CHAVE, JSON.stringify(lista));
   } catch {
-    // Sem storage (aba anônima etc.): segue só em memória.
+    // Sem storage (aba anônima etc.): segue só em memória (e na nuvem, se ativa).
   }
   return lista;
+}
+
+export function gravarCarteira(lista: CarteiraEmpresa[]): CarteiraEmpresa[] {
+  gravarLocal(lista);
+  aoGravar?.(lista);
+  return lista;
+}
+
+/**
+ * Junta duas versões da mesma empresa sem perder nada: competências, guias e
+ * parcelamentos ocultos são unidos; em conflito, prevalece a versão `a`.
+ */
+export function mesclarEmpresa(a: CarteiraEmpresa, b: CarteiraEmpresa): CarteiraEmpresa {
+  const apuracoes = new Map(b.apuracoes.map((x) => [x.competencia, x]));
+  for (const x of a.apuracoes) apuracoes.set(x.competencia, x);
+  const guias = new Map((b.guias ?? []).map((g) => [g.id, g]));
+  for (const g of a.guias ?? []) guias.set(g.id, g);
+  const sfA = a.situacaoFiscal;
+  const sfB = b.situacaoFiscal;
+  return {
+    ...b,
+    ...a,
+    razaoSocial: a.razaoSocial || b.razaoSocial,
+    telefoneWhatsapp: a.telefoneWhatsapp || b.telefoneWhatsapp,
+    observacoes: a.observacoes || b.observacoes,
+    apuracoes: ordenar([...apuracoes.values()]),
+    guias: [...guias.values()],
+    situacaoFiscal: sfA && sfB ? (sfA.dataReferencia >= sfB.dataReferencia ? sfA : sfB) : (sfA ?? sfB),
+    parcelamentosOcultos: [...new Set([...(a.parcelamentosOcultos ?? []), ...(b.parcelamentosOcultos ?? [])])],
+  };
+}
+
+/** Une duas carteiras (ex.: navegador + nuvem, ou backup importado), empresa por empresa. */
+export function mesclarCarteiras(principal: CarteiraEmpresa[], outra: CarteiraEmpresa[]): CarteiraEmpresa[] {
+  const resultado = principal.map((e) => ({ ...e }));
+  for (const e of outra) {
+    const i = resultado.findIndex((x) => raizCnpj(x.cnpj) === raizCnpj(e.cnpj));
+    if (i >= 0) resultado[i] = mesclarEmpresa(resultado[i], e);
+    else resultado.push(e);
+  }
+  return resultado;
 }
 
 /** CNPJ básico (8 dígitos): matriz e filiais ficam na mesma empresa. */
