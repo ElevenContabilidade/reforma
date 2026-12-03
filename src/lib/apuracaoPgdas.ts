@@ -47,7 +47,12 @@ function receitasAnteriores(texto: string): ReceitaMensal[] {
 
 /** Linha de valores por tributo (IRPJ ... ISS Total) do "Total Geral da Empresa". */
 function tributosDoTexto(texto: string): { tributos: Partial<Record<TributoDas, number>>; total?: number } {
-  const inicio = texto.search(/2\.8\) Total Geral da Empresa/i);
+  // Declaração: "2.8) Total Geral da Empresa"; extrato: "4) Total Geral da Empresa".
+  // Sem esse bloco, usa o total do estabelecimento ("Total do Débito Declarado").
+  // Nunca a primeira tabela: com mais de uma atividade (ex.: dois anexos), ela é
+  // só a parcela de uma atividade.
+  let inicio = texto.search(/Total Geral da Empresa/i);
+  if (inicio < 0) inicio = texto.search(/Total do D[ée]bito Declarado \(exig[íi]vel \+ suspenso\)/i);
   const trecho = inicio >= 0 ? texto.slice(inicio) : texto;
   const re = new RegExp(`IRPJ CSLL COFINS PIS\\/Pasep INSS\\/CPP ICMS IPI ISS Total((?: ${NUM}){9})`, 'i');
   const m = trecho.match(re);
@@ -78,12 +83,21 @@ function pagamentosDoTexto(texto: string): { data: string; valor: number }[] {
   return pagamentos;
 }
 
+/**
+ * Anexos das atividades da apuração, na ordem em que aparecem. Serviços trazem o
+ * anexo escrito ("tributados pelo Anexo III", "Sujeitos ao Anexo IV"); comércio e
+ * indústria não: revenda de mercadorias é Anexo I e venda de mercadorias
+ * industrializadas pelo contribuinte é Anexo II (LC 123/2006, art. 18, § 4º, I e II).
+ */
 function anexosDoTexto(textoNormalizado: string): AnexoSimples[] {
-  const encontrados = new Set<AnexoSimples>();
+  const achados: { pos: number; anexo: AnexoSimples }[] = [];
   for (const m of textoNormalizado.matchAll(/(?:tributad[ao]s pelo|sujeit[ao]s ao) anexo (i{1,3}v?|v)\b/g)) {
-    encontrados.add(m[1].toUpperCase() as AnexoSimples);
+    achados.push({ pos: m.index ?? 0, anexo: m[1].toUpperCase() as AnexoSimples });
   }
-  return [...encontrados];
+  for (const m of textoNormalizado.matchAll(/atividade \(r\$\):? (revenda de mercadorias|venda de mercadorias industrializadas)/g)) {
+    achados.push({ pos: m.index ?? 0, anexo: m[1].startsWith('revenda') ? 'I' : 'II' });
+  }
+  return [...new Set(achados.sort((a, b) => a.pos - b.pos).map((a) => a.anexo))];
 }
 
 /** Valor do débito no "Resumo da Declaração" (2º número após o rótulo). */
