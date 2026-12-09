@@ -1,6 +1,6 @@
 import type { GuiaMensal, StatusPagamento } from './types';
 import { descricaoComposicao, rotuloCodigo } from './guias';
-import { dataParaIso, vencimentoAntecipado } from './relatorio';
+import { dataParaIso, ultimoDiaUtil, vencimentoAntecipado } from './relatorio';
 
 /** Função `sample` do runtime de Artifacts (pedir ao Claude). Ausente fora do link publicado. */
 type Sample = {
@@ -23,8 +23,9 @@ interface RespostaLeitura {
   itens?: ItemLido[];
 }
 
-const PROMPT = `Você vai ler prints de telas e guias fiscais brasileiras de uma empresa (ex.: tela "Dívida DCTFWeb" do e-CAC, consulta de débitos, DARF, guia do FGTS Digital, Situação Fiscal).
-Extraia cada débito ou guia que aparece, um item por linha da tabela.
+const PROMPT = `Você vai ler prints de telas e guias fiscais brasileiras de uma empresa (ex.: tela "Dívida DCTFWeb" do e-CAC, consulta de débitos, DARF, guia do FGTS Digital, Situação Fiscal, "Emissão de Parcela - Parcelamento do Simples Nacional").
+Extraia cada débito, guia ou parcela que aparece, um item por linha da tabela.
+Parcelas de parcelamento: use tributo "Parcela - parcelamento do Simples Nacional" (ou o nome do parcelamento que aparecer, começando com "Parcela - "), competencia = mês da parcela (MM/AAAA) e vencimento vazio se não aparecer.
 Responda SOMENTE com JSON neste formato:
 {"cnpj":"00.000.000/0000-00 ou vazio","razaoSocial":"nome ou vazio","itens":[{"tributo":"INSS|IRRF|FGTS|outro (texto curto)","codigoReceita":"ex.: 1099 (só os 4 dígitos) ou vazio","competencia":"MM/AAAA","vencimento":"DD/MM/AAAA","valor":356.62,"situacao":"a vencer|em aberto|pago"}]}
 Regras: valor é número com ponto decimal (o saldo devedor ou valor a pagar). Competência = período de apuração. Não invente: se um campo não aparece, deixe vazio. Se não houver débitos, devolva "itens": [].`;
@@ -92,21 +93,52 @@ export async function lerImagensDeGuias(
   const razaoSocial = resposta.razaoSocial?.trim() || padrao.razaoSocial || '';
   if (!cnpj) return { guias: [], aviso: 'O CNPJ não aparece no print. Selecione a empresa no painel e envie a imagem de novo.' };
 
-  // Sem vencimento no print: dia 20 do mês seguinte, antecipado se não for dia útil (INSS/IRRF/FGTS).
+  // Sem vencimento no print: parcela de parcelamento vence no último dia útil do mês da
+  // parcela; INSS/IRRF/FGTS no dia 20 do mês seguinte, antecipado se não for dia útil.
+  const ehParcela = (i: ItemLido) => /parcel/i.test(i.tributo ?? '');
   const itens = (resposta.itens ?? [])
     .filter((i) => /^\d{2}\/\d{4}$/.test(i.competencia ?? '') && Number(i.valor) > 0)
-    .map((i) => (dataIso(i.vencimento) ? i : { ...i, vencimento: dataParaIso(vencimentoAntecipado(i.competencia!)).split('-').reverse().join('/') }));
+    .map((i) => {
+      if (dataIso(i.vencimento)) return i;
+      const venc = ehParcela(i) ? ultimoDiaUtil(i.competencia!) : vencimentoAntecipado(i.competencia!);
+      return { ...i, vencimento: dataParaIso(venc).split('-').reverse().join('/') };
+    });
   if (itens.length === 0) return { guias: [], aviso: 'Nenhum débito identificado na imagem.' };
 
   const grupos = new Map<string, ItemLido[]>();
   for (const i of itens) {
-    const fgts = /FGTS/i.test(i.tributo ?? '');
-    const chave = `${fgts ? 'fgts' : 'dctfweb'}|${i.competencia}|${i.vencimento}`;
+    const tipo = ehParcela(i) ? 'parcelamento' : /FGTS/i.test(i.tributo ?? '') ? 'fgts' : 'dctfweb';
+    // Cada parcela é uma guia própria (DAS de parcela), mesmo que vença junto com outra.
+    const chave = `${tipo}|${i.competencia}|${i.vencimento}${tipo === 'parcelamento' ? `|${i.tributo}` : ''}`;
     grupos.set(chave, [...(grupos.get(chave) ?? []), i]);
   }
 
   const guias: GuiaMensal[] = [...grupos.entries()].map(([chave, lista]) => {
-    const [tipo, competencia] = chave.split('|') as ['fgts' | 'dctfweb', string];
+    const [tipo, competencia] = chave.split('|') as ['fgts' | 'dctfweb' | 'parcelamento', string];
+    if (tipo === 'parcelamento') {
+      const i = lista[0];
+      const nome = (i.tributo ?? '').trim() || 'Parcela - parcelamento do Simples Nacional';
+      // Parcela do Simples fica ligada ao parcelamento PARCSN da Situação Fiscal (some a linha "Em parcelamento").
+      const sistema = /simples/i.test(nome) ? 'PARCSN/PARCMEI' : undefined;
+      const valorParcela = Math.round(lista.reduce((t, x) => t + Number(x.valor), 0) * 100) / 100;
+      // A tela de emissão de parcelas só lista parcelas não pagas: vencida sem situação = em aberto.
+      const vencIso = dataIso(i.vencimento)!;
+      const hoje = dataParaIso(new Date());
+      const situacao = statusDe(i.situacao) === 'nao-informado' && vencIso < hoje ? 'aberto' : statusDe(i.situacao);
+      return {
+        id: `img-parcela-${sistema ?? nome}-${competencia}`,
+        tipo,
+        cnpj,
+        razaoSocial,
+        descricao: nome,
+        competencia,
+        vencimento: dataIso(i.vencimento)!,
+        valor: valorParcela,
+        composicao: [{ codigo: `PARC-${sistema ?? nome}`, denominacao: 'Parcela do parcelamento', valor: valorParcela }],
+        sistemaParcelamento: sistema,
+        status: situacao,
+      };
+    }
     const composicao = lista.map((i) => {
       const codigo = (i.codigoReceita ?? '').replace(/\D/g, '').slice(0, 4) || (tipo === 'fgts' ? 'FGTS' : '');
       const valor = Number(i.valor);

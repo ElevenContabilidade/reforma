@@ -1068,7 +1068,8 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
     const guiasAbertas = (competencia?: string) => {
       const mesPagamento = competencia ? competenciaSeguinte(competencia).split('/').reverse().join('-') : '';
       return guiasEmpresa
-        .filter((g) => (competencia ? g.competencia === competencia || g.vencimento.startsWith(mesPagamento) : true) && g.status !== 'pago')
+        // Vencidas ficam de fora aqui: entram na linha de "em atraso".
+        .filter((g) => (competencia ? g.competencia === competencia || g.vencimento.startsWith(mesPagamento) : true) && g.status !== 'pago' && g.vencimento >= hojeIso())
         .sort((x, y) => x.vencimento.localeCompare(y.vencimento));
     };
     // Débitos "a vencer" da Situação Fiscal (ex.: INSS da DCTFWeb já declarado) sem guia
@@ -1094,6 +1095,19 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
     const itensDoMes = (competencia?: string): ItemResumo[] =>
       [...guiasAbertas(competencia).map(deGuia), ...aVencerFiscal(competencia)].sort((x, y) => x.vencimento.localeCompare(y.vencimento));
 
+    // Guias e parcelas já vencidas sem pagamento, agrupadas pelo nome (ex.: 3 parcelas do parcelamento).
+    const atrasadasPorNome = new Map<string, GuiaMensal[]>();
+    for (const g of guiasEmpresa) {
+      if (g.status === 'pago' || g.status === 'parcelado' || g.vencimento >= hojeIso()) continue;
+      atrasadasPorNome.set(g.descricao, [...(atrasadasPorNome.get(g.descricao) ?? []), g]);
+    }
+    const linhasGuiasAtrasadas = [...atrasadasPorNome.entries()].map(([nome, gs]) => {
+      const comps = gs.map((g) => g.competencia).sort((a, b) => chaveCompetencia(a).localeCompare(chaveCompetencia(b)));
+      const total = gs.reduce((t, g) => t + g.valor, 0);
+      const qtd = gs.length > 1 ? `${gs.length} ${/^parcela/i.test(nome) ? 'parcelas' : 'guias'} em atraso` : 'em atraso';
+      return `* ${nome} - ${qtd} (${comps.join(', ')}): *${formatarMoeda(total)}*`;
+    });
+
     // Parcelamento da Situação Fiscal ainda sem parcela lançada: avisa que está em andamento.
     const ocultos = empresa.parcelamentosOcultos ?? [];
     const linhasParcelamentoSemParcela = (situacaoFiscal?.parcelamentos ?? [])
@@ -1106,6 +1120,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
         '',
         ...itensDoMes().map(linhaItem),
         ...linhasParcelamentoSemParcela,
+        ...linhasGuiasAtrasadas,
         linhaFiscal ?? '* Débitos em aberto na Receita Federal: nenhum',
         ...rodape,
       ].join('\n');
@@ -1115,7 +1130,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
     const totalPendente = pendentes.reduce((t, a) => t + a.valorDas, 0);
     const situacao =
       pendentes.length === 0
-        ? pendenciasFiscais.length > 0
+        ? pendenciasFiscais.length > 0 || linhasGuiasAtrasadas.length > 0
           ? 'ver débitos abaixo'
           : 'em dia'
         : `${pendentes.length} guia(s) sem pagamento confirmado, total de ${formatarMoeda(totalPendente)} (${pendentes.map((a) => a.competencia).join(', ')})`;
@@ -1131,6 +1146,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
       ...linhasParcelamentoSemParcela,
       `* Percentual de imposto: ${formatarPercentual(aliquota)} do faturamento`,
       `* Impostos anteriores: ${situacao}`,
+      ...linhasGuiasAtrasadas,
       ...(linhaFiscal ? [linhaFiscal] : []),
       ...rodape,
     ].join('\n');
