@@ -309,6 +309,13 @@ function descricaoCasaComBusca(gruposBusca: string[][], descricaoTokens: string[
   return gruposBusca.every((grupo) => grupo.some((t) => descricaoTokens.some((dt) => tokensCorrespondem(t, dt))));
 }
 
+const NCM_POR_CODIGO = new Map(NCM.map((n) => [n.codigo, n]));
+
+/** Verifica se um NCM de 8 dígitos (já formatado com pontos) consta na tabela oficial carregada. */
+export function ncmConhecido(codigo: string): NcmRow | undefined {
+  return NCM_POR_CODIGO.get(codigo);
+}
+
 export function buscarNcm(termo: string): NcmRow[] {
   const termoTrim = termo.trim();
   if (!termoTrim) return [];
