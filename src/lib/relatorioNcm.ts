@@ -20,18 +20,20 @@ export interface LinhaRelatorioNcm {
 }
 
 /**
- * Monta uma linha por NCM único (o primeiro produto encontrado com aquele
- * NCM dá o nome/descrição da linha) a partir dos itens de todas as notas
- * importadas — pensado para ser entregue ao sistema emissor de notas, que
- * não precisa de uma linha por item de nota, só da regra por NCM.
+ * Monta uma linha por produto único (NCM + descrição) a partir dos itens
+ * selecionados pelo usuário — produtos diferentes com o mesmo NCM (regra
+ * tributária igual, nome diferente) aparecem em linhas separadas; só
+ * ocorrências repetidas do mesmo produto (mesmo NCM e mesma descrição, ex.:
+ * a mesma mercadoria em notas diferentes) são agrupadas numa única linha.
  */
 export function montarRelatorioNcm(itens: ItemNotaFiscal[]): LinhaRelatorioNcm[] {
-  const porNcm = new Map<string, ItemNotaFiscal>();
+  const porProduto = new Map<string, ItemNotaFiscal>();
   for (const item of itens) {
-    if (!porNcm.has(item.ncm)) porNcm.set(item.ncm, item);
+    const chave = `${item.ncm}::${item.xProd}`;
+    if (!porProduto.has(chave)) porProduto.set(chave, item);
   }
-  return Array.from(porNcm.values())
-    .sort((a, b) => a.ncm.localeCompare(b.ncm))
+  return Array.from(porProduto.values())
+    .sort((a, b) => a.ncm.localeCompare(b.ncm) || a.xProd.localeCompare(b.xProd))
     .map((item) => {
       const ficha = montarFicha(item.ncm, item.xProd, 'NCM');
       const c = ficha.classificacao;

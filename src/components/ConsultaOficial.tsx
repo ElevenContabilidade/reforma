@@ -47,6 +47,7 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
   const [errosXml, setErrosXml] = useState<string[]>([]);
   const [notasCarregadas, setNotasCarregadas] = useState<NotaCarregada[]>([]);
   const [itemSelecionadoChave, setItemSelecionadoChave] = useState<string | null>(null);
+  const [itensDesmarcados, setItensDesmarcados] = useState<Set<string>>(new Set());
   const inputXmlRef = useRef<HTMLInputElement>(null);
 
   const resultados = useMemo(() => {
@@ -73,10 +74,28 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
   const totalItensXml = itensXml.length;
   const itemXmlSelecionado = itensXml.find((i) => i.chave === itemSelecionadoChave) ?? null;
   const fichaXmlItem = itemXmlSelecionado ? montarFicha(itemXmlSelecionado.item.ncm, itemXmlSelecionado.item.xProd, 'NCM') : null;
-  const relatorioNcm = useMemo(
-    () => montarRelatorioNcm(itensXml.map((i) => i.item)),
-    [itensXml],
+  const itensParaRelatorio = useMemo(
+    () => itensXml.filter((i) => !itensDesmarcados.has(i.chave)),
+    [itensXml, itensDesmarcados],
   );
+  const relatorioNcm = useMemo(
+    () => montarRelatorioNcm(itensParaRelatorio.map((i) => i.item)),
+    [itensParaRelatorio],
+  );
+  const todosSelecionados = itensDesmarcados.size === 0;
+
+  function alternarSelecaoItem(chave: string) {
+    setItensDesmarcados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(chave)) novo.delete(chave);
+      else novo.add(chave);
+      return novo;
+    });
+  }
+
+  function alternarSelecaoTodos() {
+    setItensDesmarcados((atual) => (atual.size === 0 ? new Set(itensXml.map((i) => i.chave)) : new Set()));
+  }
 
   async function processarXmls(arquivos: FileList | File[]) {
     const lista = Array.from(arquivos);
@@ -108,11 +127,13 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
   function removerNota(id: string) {
     setNotasCarregadas((atual) => atual.filter((nc) => nc.id !== id));
     setItemSelecionadoChave((atual) => (atual?.startsWith(`${id}::`) ? null : atual));
+    setItensDesmarcados((atual) => new Set(Array.from(atual).filter((chave) => !chave.startsWith(`${id}::`))));
   }
 
   function limparXml() {
     setNotasCarregadas([]);
     setItemSelecionadoChave(null);
+    setItensDesmarcados(new Set());
     setErrosXml([]);
     if (inputXmlRef.current) inputXmlRef.current.value = '';
   }
@@ -220,23 +241,25 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="font-medium text-stone-800">
                     {notasCarregadas.length} {notasCarregadas.length === 1 ? 'nota' : 'notas'} · {totalItensXml}{' '}
-                    {totalItensXml === 1 ? 'item' : 'itens'}
+                    {totalItensXml === 1 ? 'item' : 'itens'} · {itensParaRelatorio.length} no relatório
                   </span>
                   <div className="flex shrink-0 flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={relatorioNcm.length === 0}
                       onClick={() => abrirPdfRelatorio(relatorioNcm, nomeCliente ?? '')}
-                      className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100"
-                      title="Gerar relatório em PDF com a classificação de cada NCM único importado"
+                      className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      title="Gerar relatório em PDF com a classificação dos itens marcados"
                     >
                       <FileText className="h-3.5 w-3.5" />
                       Relatório em PDF
                     </button>
                     <button
                       type="button"
+                      disabled={relatorioNcm.length === 0}
                       onClick={() => baixarCsvRelatorio(relatorioNcm)}
-                      className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100"
-                      title="Baixar planilha (.csv) com a classificação de cada NCM único importado"
+                      className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      title="Baixar planilha (.csv) com a classificação dos itens marcados"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5" />
                       Planilha (CSV)
@@ -259,8 +282,10 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
                   </div>
                 </div>
                 <p className="mt-2 text-xs text-stone-400">
-                  O relatório traz uma linha por NCM único (não por item de nota) — pronto para enviar à equipe que
-                  parametriza o sistema emissor de notas do cliente.
+                  Marque abaixo quais itens entram no relatório (todos vêm marcados por padrão). Produtos diferentes
+                  com o mesmo NCM aparecem em linhas separadas; só o mesmo produto repetido em mais de uma nota é
+                  agrupado numa única linha — pronto para enviar à equipe que parametriza o sistema emissor de notas
+                  do cliente.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {notasCarregadas.map((nc) => (
@@ -284,39 +309,63 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
 
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <div>
-                  <p className="mb-2 text-sm font-medium text-stone-700">Itens · {totalItensXml}</p>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-stone-700">Itens · {totalItensXml}</p>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-stone-500 hover:text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={todosSelecionados}
+                        onChange={alternarSelecaoTodos}
+                        className="h-3.5 w-3.5 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      Selecionar todos para o relatório
+                    </label>
+                  </div>
                   <ul className="max-h-[36rem] space-y-1.5 overflow-y-auto pr-1">
                     {itensXml.map((entrada) => {
                       const fichaItem = montarFicha(entrada.item.ncm, entrada.item.xProd, 'NCM');
                       const reducaoItem = Math.max(fichaItem.classificacao.pRedIBS, fichaItem.classificacao.pRedCBS);
                       const conhecido = ncmConhecido(entrada.item.ncm);
                       const ativo = entrada.chave === itemSelecionadoChave;
+                      const marcado = !itensDesmarcados.has(entrada.chave);
                       return (
                         <li key={entrada.chave}>
-                          <button
-                            onClick={() => setItemSelecionadoChave(entrada.chave)}
-                            className={`w-full rounded-lg border px-3 py-2.5 text-left text-sm transition ${
+                          <div
+                            className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm transition ${
                               ativo ? 'border-brand-400 bg-brand-50' : 'border-stone-200 hover:border-brand-200 hover:bg-brand-50/40'
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="font-mono text-xs font-semibold text-stone-400">
-                                NCM {entrada.item.ncm || '—'}
-                              </span>
-                              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${classesReducaoBadge(reducaoItem)}`}>
-                                {reducaoItem > 0 ? `−${reducaoItem}%` : 'cheia'}
-                              </span>
-                            </div>
-                            <p className="text-stone-800">{entrada.item.xProd}</p>
-                            <p className="mt-0.5 text-xs text-stone-400">
-                              {entrada.item.qCom != null ? `${entrada.item.qCom} ${entrada.item.uCom ?? ''} · ` : ''}
-                              {entrada.item.vProd != null ? formatarMoeda(entrada.item.vProd) : ''}
-                              {!conhecido && <span className="ml-1 text-amber-600">· NCM não consta na tabela oficial carregada</span>}
-                            </p>
-                            {notasCarregadas.length > 1 && (
-                              <p className="mt-0.5 truncate text-[11px] text-stone-400">{entrada.notaResumo}</p>
-                            )}
-                          </button>
+                            <input
+                              type="checkbox"
+                              checked={marcado}
+                              onChange={() => alternarSelecaoItem(entrada.chave)}
+                              className="mt-1 h-3.5 w-3.5 shrink-0 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+                              title="Incluir este item no relatório"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setItemSelecionadoChave(entrada.chave)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-mono text-xs font-semibold text-stone-400">
+                                  NCM {entrada.item.ncm || '—'}
+                                </span>
+                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${classesReducaoBadge(reducaoItem)}`}>
+                                  {reducaoItem > 0 ? `−${reducaoItem}%` : 'cheia'}
+                                </span>
+                              </div>
+                              <p className="text-stone-800">{entrada.item.xProd}</p>
+                              <p className="mt-0.5 text-xs text-stone-400">
+                                {entrada.item.qCom != null ? `${entrada.item.qCom} ${entrada.item.uCom ?? ''} · ` : ''}
+                                {entrada.item.vProd != null ? formatarMoeda(entrada.item.vProd) : ''}
+                                {!conhecido && <span className="ml-1 text-amber-600">· NCM não consta na tabela oficial carregada</span>}
+                              </p>
+                              {notasCarregadas.length > 1 && (
+                                <p className="mt-0.5 truncate text-[11px] text-stone-400">{entrada.notaResumo}</p>
+                              )}
+                            </button>
+                          </div>
                         </li>
                       );
                     })}
