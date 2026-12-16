@@ -11,8 +11,10 @@ import { normalizar } from './text';
 
 /**
  * Dados oficiais da Reforma Tributária (LC 214/2025, redação da LC 227/2026),
- * extraídos de: tabela oficial de CST/cClassTrib do IBS/CBS (145 situações
- * tributárias), Nomenclatura Brasileira de Serviços (NBS, Anexo I da Portaria
+ * extraídos de: tabela oficial de CST/cClassTrib do IBS/CBS (Informe Técnico
+ * 2025.002, versão 1.71, Portal Nacional da NF-e — 173 situações tributárias,
+ * sendo 170 vigentes e 3 com fim de vigência em 01/01/2026), Nomenclatura
+ * Brasileira de Serviços (NBS, Anexo I da Portaria
  * Conjunta RFB/SCS), Tabela NCM vigente, tabela de Indicador de Operação
  * (INDOP), os Anexos I, II, III, VII, VIII e IX da LC 214/2025 (itens com
  * redução de alíquota vinculados a NCM/NBS) e a tabela de correlação
