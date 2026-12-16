@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { Search, PackageSearch, Info, Loader2, AlertTriangle, X, FileCode2 } from 'lucide-react';
+import { Search, PackageSearch, Info, Loader2, AlertTriangle, X, FileCode2, FileText, FileSpreadsheet } from 'lucide-react';
 import { buscarNcm, buscarNbs, montarFicha, ncmConhecido } from '../lib/officialData';
 import { extrairNotaFiscal, type ItemNotaFiscal, type NotaFiscalExtraida } from '../lib/xmlNfe';
+import { montarRelatorioNcm, abrirPdfRelatorio, baixarCsvRelatorio } from '../lib/relatorioNcm';
 import { classesReducaoBadge } from '../lib/reform';
 import { formatarMoeda } from '../lib/format';
 import { FichaTributaria } from './FichaTributaria';
@@ -11,6 +12,8 @@ interface Props {
   titulo: string;
   subtitulo: string;
   placeholder: string;
+  /** Nome do cliente atual, usado apenas para identificar o relatório gerado a partir dos XMLs importados. */
+  nomeCliente?: string;
 }
 
 /** Reconhece o formato do CNAE (ex.: "7319-0/02" ou "7319002") para diferenciar de um código NBS (que usa pontos). */
@@ -34,7 +37,7 @@ function resumoNota(nota: NotaFiscalExtraida): string {
   return nota.emitenteNome ? `${numero} · ${nota.emitenteNome}` : numero;
 }
 
-export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder }: Props) {
+export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeCliente }: Props) {
   const [termo, setTermo] = useState('');
   const [selecionado, setSelecionado] = useState<{ codigo: string; descricao: string } | null>(null);
 
@@ -70,6 +73,10 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder }: Props)
   const totalItensXml = itensXml.length;
   const itemXmlSelecionado = itensXml.find((i) => i.chave === itemSelecionadoChave) ?? null;
   const fichaXmlItem = itemXmlSelecionado ? montarFicha(itemXmlSelecionado.item.ncm, itemXmlSelecionado.item.xProd, 'NCM') : null;
+  const relatorioNcm = useMemo(
+    () => montarRelatorioNcm(itensXml.map((i) => i.item)),
+    [itensXml],
+  );
 
   async function processarXmls(arquivos: FileList | File[]) {
     const lista = Array.from(arquivos);
@@ -215,7 +222,25 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder }: Props)
                     {notasCarregadas.length} {notasCarregadas.length === 1 ? 'nota' : 'notas'} · {totalItensXml}{' '}
                     {totalItensXml === 1 ? 'item' : 'itens'}
                   </span>
-                  <div className="flex shrink-0 gap-2">
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => abrirPdfRelatorio(relatorioNcm, nomeCliente ?? '')}
+                      className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100"
+                      title="Gerar relatório em PDF com a classificação de cada NCM único importado"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Relatório em PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => baixarCsvRelatorio(relatorioNcm)}
+                      className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100"
+                      title="Baixar planilha (.csv) com a classificação de cada NCM único importado"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                      Planilha (CSV)
+                    </button>
                     <button
                       type="button"
                       onClick={() => inputXmlRef.current?.click()}
@@ -233,6 +258,10 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder }: Props)
                     </button>
                   </div>
                 </div>
+                <p className="mt-2 text-xs text-stone-400">
+                  O relatório traz uma linha por NCM único (não por item de nota) — pronto para enviar à equipe que
+                  parametriza o sistema emissor de notas do cliente.
+                </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {notasCarregadas.map((nc) => (
                     <span

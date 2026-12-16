@@ -90,6 +90,7 @@ export default function App() {
               titulo="Produto / NCM"
               subtitulo="Consulte a tabela NCM oficial vigente e veja a ficha tributária completa (CST, cClassTrib, reduções de IBS/CBS, base legal e documentos aceitos)."
               placeholder="Digite o NCM, produto ou palavra-chave (ex: arroz, celular, medicamento)"
+              nomeCliente={dados.nomeCliente}
             />
           )}
           {pagina === 'nbs' && (
