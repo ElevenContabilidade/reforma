@@ -83,6 +83,13 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
     [itensParaRelatorio],
   );
   const todosSelecionados = itensDesmarcados.size === 0;
+  // Se o nome do cliente não foi preenchido em "Dados da empresa", usa o emitente das notas
+  // importadas (quando todas vêm do mesmo emitente) para identificar o relatório.
+  const nomesEmitentes = useMemo(
+    () => Array.from(new Set(notasCarregadas.map((nc) => nc.nota.emitenteNome).filter((n): n is string => Boolean(n)))),
+    [notasCarregadas],
+  );
+  const nomeRelatorio = nomeCliente?.trim() || (nomesEmitentes.length === 1 ? nomesEmitentes[0] : '');
 
   function alternarSelecaoItem(chave: string) {
     setItensDesmarcados((atual) => {
@@ -247,7 +254,7 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
                     <button
                       type="button"
                       disabled={relatorioNcm.length === 0}
-                      onClick={() => abrirPdfRelatorio(relatorioNcm, nomeCliente ?? '')}
+                      onClick={() => abrirPdfRelatorio(relatorioNcm, nomeRelatorio)}
                       className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-50"
                       title="Gerar relatório em PDF com a classificação dos itens marcados"
                     >
@@ -257,7 +264,7 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
                     <button
                       type="button"
                       disabled={relatorioNcm.length === 0}
-                      onClick={() => baixarCsvRelatorio(relatorioNcm)}
+                      onClick={() => baixarCsvRelatorio(relatorioNcm, nomeRelatorio)}
                       className="flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-50"
                       title="Baixar planilha (.csv) com a classificação dos itens marcados"
                     >
@@ -285,7 +292,14 @@ export function ConsultaOficial({ tipo, titulo, subtitulo, placeholder, nomeClie
                   Marque abaixo quais itens entram no relatório (todos vêm marcados por padrão). Produtos diferentes
                   com o mesmo NCM aparecem em linhas separadas; só o mesmo produto repetido em mais de uma nota é
                   agrupado numa única linha — pronto para enviar à equipe que parametriza o sistema emissor de notas
-                  do cliente.
+                  do cliente.{' '}
+                  {nomeRelatorio ? (
+                    <>
+                      O relatório sairá identificado como <strong className="text-stone-600">{nomeRelatorio}</strong>.
+                    </>
+                  ) : (
+                    <>Preencha o nome do cliente em "Dados da empresa", ou importe notas de um único emitente, para identificar o relatório.</>
+                  )}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {notasCarregadas.map((nc) => (

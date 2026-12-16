@@ -115,10 +115,8 @@ function escaparHtml(valor: string): string {
 
 /** Gera o HTML autônomo (com o disparo de impressão embutido) do relatório, para abrir em nova aba e salvar/imprimir como PDF. */
 export function gerarHtmlRelatorio(linhas: LinhaRelatorioNcm[], nomeCliente: string): string {
-  const titulo = `Relatório de classificação tributária por NCM${nomeCliente ? ` - ${nomeCliente}` : ''}`.replace(
-    /[<>&]/g,
-    '',
-  );
+  const tituloBase = 'Relatório de classificação tributária por NCM';
+  const tituloAba = `${tituloBase}${nomeCliente ? ` - ${nomeCliente}` : ''}`.replace(/[<>&]/g, '');
   const linhasHtml = linhas
     .map(
       (l) => `
@@ -141,11 +139,12 @@ export function gerarHtmlRelatorio(linhas: LinhaRelatorioNcm[], nomeCliente: str
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>${titulo}</title>
+<title>${tituloAba}</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: Arial, Helvetica, sans-serif; color: #1c1917; margin: 24px; font-size: 12px; }
   h1 { font-size: 16px; margin: 0 0 4px; }
+  p.empresa { font-size: 13px; font-weight: bold; margin: 0 0 8px; color: #44403c; }
   p.subtitulo { color: #57534e; margin: 0 0 16px; font-size: 11px; }
   table { width: 100%; border-collapse: collapse; }
   th, td { border: 1px solid #d6d3d1; padding: 6px 8px; text-align: left; vertical-align: top; }
@@ -165,7 +164,8 @@ export function gerarHtmlRelatorio(linhas: LinhaRelatorioNcm[], nomeCliente: str
 </style>
 </head>
 <body>
-  <h1>${titulo}</h1>
+  <h1>${tituloBase}</h1>
+  ${nomeCliente ? `<p class="empresa">${escaparHtml(nomeCliente)}</p>` : ''}
   <p class="subtitulo">
     ${linhas.length} NCM(s) único(s) classificado(s) automaticamente pela base oficial de CST/cClassTrib do IBS/CBS
     (LC 214/2025, redação da LC 227/2026). Gerado para parametrização no sistema emissor de notas fiscais.
@@ -201,14 +201,24 @@ export function abrirPdfRelatorio(linhas: LinhaRelatorioNcm[], nomeCliente: stri
   window.open(url, '_blank');
 }
 
+function nomeArquivo(nomeCliente: string): string {
+  const slug = nomeCliente
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+  return slug ? `relatorio-classificacao-ncm-${slug}.csv` : 'relatorio-classificacao-ncm.csv';
+}
+
 /** Baixa o relatório como um arquivo .csv. */
-export function baixarCsvRelatorio(linhas: LinhaRelatorioNcm[]): void {
+export function baixarCsvRelatorio(linhas: LinhaRelatorioNcm[], nomeCliente = ''): void {
   const csv = gerarCsvRelatorio(linhas);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'relatorio-classificacao-ncm.csv';
+  a.download = nomeArquivo(nomeCliente);
   document.body.appendChild(a);
   a.click();
   a.remove();
