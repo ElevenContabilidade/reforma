@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:artifact": "tsc -b && vite build --config vite.artifact.config.ts",
+    "build:pages": "tsc -b && vite build --config vite.pages.config.ts",
     "lint": "oxlint",
     "preview": "vite preview"
   },
