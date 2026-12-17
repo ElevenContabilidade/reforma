@@ -32,7 +32,9 @@ function buscarValorAposRotulo(textoNormalizado: string, textoOriginal: string, 
 function detectarAnexoLiteral(textoNormalizado: string): AnexoSimples | undefined {
   // Prioriza a frase "tributados pelo Anexo X", que indica o anexo efetivamente
   // aplicado à atividade nessa apuração (evita pegar menções soltas à palavra "anexo").
-  const especifico = textoNormalizado.match(/tributados pelo anexo\s*(i{1,3}v?|v)\b/);
+  // Usa \s+ entre palavras porque a extração do PDF pode inserir múltiplos espaços
+  // entre palavras distantes no layout original (alinhamento/justificação do texto).
+  const especifico = textoNormalizado.match(/tributados\s+pelo\s+anexo\s*(i{1,3}v?|v)\b/);
   if (especifico) return especifico[1].toUpperCase() as AnexoSimples;
 
   const generico = textoNormalizado.match(/anexo\s*(i{1,3}v?|v)\b/);
@@ -45,23 +47,26 @@ function detectarAnexoLiteral(textoNormalizado: string): AnexoSimples | undefine
 // O extrato oficial do PGDAS-D normalmente NÃO imprime a palavra "Anexo" — só a
 // descrição legal da atividade. Essas frases são o texto padrão usado pelo
 // próprio sistema do Simples Nacional para identificar a natureza da receita.
-const FRASES_ANEXO_I = [/revenda de mercadorias/];
-const FRASES_ANEXO_II = [/venda de mercadorias industrializadas/];
+// Usa \s+ entre palavras: a extração do PDF insere múltiplos espaços entre
+// palavras distantes no layout original (ex.: "de   mercadorias"), então um
+// espaço único literal no regex nunca casaria com o texto real do extrato.
+const FRASES_ANEXO_I = [/revenda\s+de\s+mercadorias/];
+const FRASES_ANEXO_II = [/venda\s+de\s+mercadorias\s+industrializadas/];
 // Atividades de serviço com Anexo fixo por lei (não alternam por Fator R).
 const FRASES_ANEXO_IV = [
-  /servi[cç]os? de vigil[aâ]ncia/,
-  /servi[cç]os? de limpeza/,
-  /servi[cç]os? de conserva[cç][aã]o/,
-  /constru[cç][aã]o de im[oó]veis/,
-  /obras? de engenharia/,
-  /servi[cç]os? advocat[ií]cios?/,
+  /servi[cç]os?\s+de\s+vigil[aâ]ncia/,
+  /servi[cç]os?\s+de\s+limpeza/,
+  /servi[cç]os?\s+de\s+conserva[cç][aã]o/,
+  /constru[cç][aã]o\s+de\s+im[oó]veis/,
+  /obras?\s+de\s+engenharia/,
+  /servi[cç]os?\s+advocat[ií]cios?/,
 ];
 
 /** Lê a linha "Fator r = ..." do próprio extrato (seção "Fator r" do PGDAS-D). */
 function detectarFatorRTexto(textoNormalizado: string): { aplica: boolean } | undefined {
-  const match = textoNormalizado.match(/fator\s*r\b[^\n%a-z0-9]{0,12}(nao se aplica|n\/a|[\d]+[.,]?\d*\s*%)/);
+  const match = textoNormalizado.match(/fator\s*r\b[^\n%a-z0-9]{0,12}(nao\s+se\s+aplica|n\/a|[\d]+[.,]?\d*\s*%)/);
   if (!match) return undefined;
-  return { aplica: !/nao se aplica|n\/a/.test(match[1]) };
+  return { aplica: !/nao\s+se\s+aplica|n\/a/.test(match[1]) };
 }
 
 /**
