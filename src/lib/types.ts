@@ -76,6 +76,8 @@ export interface DadosExtraidosPgdas {
   faturamentoMensal?: number;
   folhaPagamento12m?: number;
   anexo?: AnexoSimples;
+  atividadeSujeitaFatorR?: boolean;
+  setor?: SetorAtividade;
   valorDas?: number;
   competencia?: string;
   textoDetectado: boolean;

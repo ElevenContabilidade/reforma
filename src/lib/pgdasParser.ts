@@ -2,7 +2,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 // Importado como texto (não como URL de arquivo) para funcionar também em
 // builds "single-file" (ex.: artifact), onde não há um servidor de assets.
 import pdfjsWorkerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw';
-import type { AnexoSimples, DadosExtraidosPgdas } from './types';
+import type { AnexoSimples, DadosExtraidosPgdas, SetorAtividade } from './types';
 import { normalizar } from './text';
 
 const workerBlob = new Blob([pdfjsWorkerSource], { type: 'text/javascript' });
@@ -28,7 +28,8 @@ function buscarValorAposRotulo(textoNormalizado: string, textoOriginal: string, 
   return undefined;
 }
 
-function detectarAnexo(textoNormalizado: string): AnexoSimples | undefined {
+/** Extratos mais antigos/alguns formatos citam o anexo por extenso; quando presente, é a fonte mais confiável. */
+function detectarAnexoLiteral(textoNormalizado: string): AnexoSimples | undefined {
   // Prioriza a frase "tributados pelo Anexo X", que indica o anexo efetivamente
   // aplicado à atividade nessa apuração (evita pegar menções soltas à palavra "anexo").
   const especifico = textoNormalizado.match(/tributados pelo anexo\s*(i{1,3}v?|v)\b/);
@@ -39,6 +40,73 @@ function detectarAnexo(textoNormalizado: string): AnexoSimples | undefined {
   const romano = generico[1].toUpperCase();
   if (['I', 'II', 'III', 'IV', 'V'].includes(romano)) return romano as AnexoSimples;
   return undefined;
+}
+
+// O extrato oficial do PGDAS-D normalmente NÃO imprime a palavra "Anexo" — só a
+// descrição legal da atividade. Essas frases são o texto padrão usado pelo
+// próprio sistema do Simples Nacional para identificar a natureza da receita.
+const FRASES_ANEXO_I = [/revenda de mercadorias/];
+const FRASES_ANEXO_II = [/venda de mercadorias industrializadas/];
+// Atividades de serviço com Anexo fixo por lei (não alternam por Fator R).
+const FRASES_ANEXO_IV = [
+  /servi[cç]os? de vigil[aâ]ncia/,
+  /servi[cç]os? de limpeza/,
+  /servi[cç]os? de conserva[cç][aã]o/,
+  /constru[cç][aã]o de im[oó]veis/,
+  /obras? de engenharia/,
+  /servi[cç]os? advocat[ií]cios?/,
+];
+
+/** Lê a linha "Fator r = ..." do próprio extrato (seção "Fator r" do PGDAS-D). */
+function detectarFatorRTexto(textoNormalizado: string): { aplica: boolean } | undefined {
+  const match = textoNormalizado.match(/fator\s*r\b[^\n%a-z0-9]{0,12}(nao se aplica|n\/a|[\d]+[.,]?\d*\s*%)/);
+  if (!match) return undefined;
+  return { aplica: !/nao se aplica|n\/a/.test(match[1]) };
+}
+
+/**
+ * Determina o anexo do Simples Nacional e se a atividade está sujeita ao
+ * Fator R a partir do texto do extrato — na ordem: menção literal ao anexo
+ * (quando o extrato traz), depois a descrição da atividade (comércio,
+ * indústria ou serviço com anexo fixo), e por fim a linha "Fator r" do
+ * próprio PGDAS-D para diferenciar serviço com/sem Fator R.
+ */
+const SETOR_POR_ANEXO: Record<AnexoSimples, SetorAtividade> = {
+  I: 'comercio',
+  II: 'industria',
+  III: 'servicos',
+  IV: 'servicos',
+  V: 'servicos',
+};
+
+function detectarAnexoEFatorR(textoNormalizado: string): {
+  anexo?: AnexoSimples;
+  atividadeSujeitaFatorR?: boolean;
+  setor?: SetorAtividade;
+} {
+  const anexoLiteral = detectarAnexoLiteral(textoNormalizado);
+  if (anexoLiteral) {
+    return {
+      anexo: anexoLiteral,
+      atividadeSujeitaFatorR: anexoLiteral === 'III' || anexoLiteral === 'V',
+      setor: SETOR_POR_ANEXO[anexoLiteral],
+    };
+  }
+
+  if (FRASES_ANEXO_I.some((r) => r.test(textoNormalizado))) {
+    return { anexo: 'I', atividadeSujeitaFatorR: false, setor: 'comercio' };
+  }
+  if (FRASES_ANEXO_II.some((r) => r.test(textoNormalizado))) {
+    return { anexo: 'II', atividadeSujeitaFatorR: false, setor: 'industria' };
+  }
+  if (FRASES_ANEXO_IV.some((r) => r.test(textoNormalizado))) {
+    return { anexo: 'IV', atividadeSujeitaFatorR: false, setor: 'servicos' };
+  }
+
+  const fatorRTexto = detectarFatorRTexto(textoNormalizado);
+  if (fatorRTexto) return { anexo: 'III', atividadeSujeitaFatorR: fatorRTexto.aplica, setor: 'servicos' };
+
+  return {};
 }
 
 function detectarCompetencia(textoOriginal: string): string | undefined {
@@ -94,12 +162,24 @@ export async function extrairDadosPgdas(arquivo: File): Promise<DadosExtraidosPg
     'Valor do DAS',
   ]);
 
-  const anexo = detectarAnexo(textoNormalizado);
+  const { anexo, atividadeSujeitaFatorR, setor } = detectarAnexoEFatorR(textoNormalizado);
   const competencia = detectarCompetencia(textoCompleto);
   const cnpj = detectarCnpj(textoCompleto);
   const razaoSocial = detectarRazaoSocial(textoCompleto);
 
   const textoDetectado = Boolean(rbt12 || faturamentoMensal || folhaPagamento12m || valorDas || anexo || cnpj);
 
-  return { cnpj, razaoSocial, rbt12, faturamentoMensal, folhaPagamento12m, anexo, valorDas, competencia, textoDetectado };
+  return {
+    cnpj,
+    razaoSocial,
+    rbt12,
+    faturamentoMensal,
+    folhaPagamento12m,
+    anexo,
+    atividadeSujeitaFatorR,
+    setor,
+    valorDas,
+    competencia,
+    textoDetectado,
+  };
 }

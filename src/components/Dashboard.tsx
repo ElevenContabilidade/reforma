@@ -14,6 +14,8 @@ interface Props {
 export function Dashboard({ dados }: Props) {
   const resultados = useMemo(() => calcularTodosRegimes(dados), [dados]);
   const [selecionado, setSelecionado] = useState<ResultadoRegime['regime'] | null>(null);
+  const [ocultarLogo, setOcultarLogo] = useState(false);
+  const [ocultarRodape, setOcultarRodape] = useState(false);
 
   const melhor = resultados[0];
   const pior = resultados[resultados.length - 1];
@@ -71,21 +73,43 @@ export function Dashboard({ dados }: Props) {
 
   return (
     <div className="space-y-6">
-      <div className="hidden items-center gap-3 border-b border-stone-200 pb-4 print:flex">
-        <EleveIcon variant="brand" className="h-10 w-10 shrink-0" />
-        <div>
-          <p className="text-base font-semibold text-stone-900">
-            eleven<span className="text-brand-600">.</span> Contabilidade &amp; Consultoria
-          </p>
-          <p className="text-xs text-stone-500">
-            Simulador da Reforma Tributária · {dados.nomeCliente || 'Cliente sem nome'} · {dataHoje}
-          </p>
+      {!ocultarLogo && (
+        <div className="hidden items-center gap-3 border-b border-stone-200 pb-4 print:flex">
+          <EleveIcon variant="brand" className="h-10 w-10 shrink-0" />
+          <div>
+            <p className="text-base font-semibold text-stone-900">
+              eleven<span className="text-brand-600">.</span> Contabilidade &amp; Consultoria
+            </p>
+            <p className="text-xs text-stone-500">
+              Simulador da Reforma Tributária · {dados.nomeCliente || 'Cliente sem nome'} · {dataHoje}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="no-print flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-base font-semibold text-stone-900">Dashboard</h2>
-        <div className="flex flex-col items-end gap-1">
+        <div className="flex flex-col items-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-xs text-stone-500">
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={ocultarLogo}
+                onChange={(e) => setOcultarLogo(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+              />
+              Ocultar logo da Eleven
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={ocultarRodape}
+                onChange={(e) => setOcultarRodape(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+              />
+              Ocultar contato no rodapé
+            </label>
+          </div>
           <button
             onClick={imprimir}
             className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 shadow-sm transition hover:bg-stone-50"
@@ -166,37 +190,39 @@ export function Dashboard({ dados }: Props) {
         </div>
       </div>
 
-      <div className="print-avoid-break hidden overflow-hidden rounded-lg border border-stone-200 print:block">
-        <p className="border-b border-stone-200 bg-white py-2 text-center text-sm font-bold uppercase tracking-wide text-brand-800">
-          Regras do Simples Nacional — Opção e Exclusão
-        </p>
-        <div className="grid grid-cols-4 text-center text-white">
-          <div className="bg-brand-700 px-2 py-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wide">Janela de Opção</p>
-            <p className="mt-1 text-sm font-bold">01 a 30/09/2026</p>
+      {!ocultarRodape && (
+        <div className="print-avoid-break hidden overflow-hidden rounded-lg border border-stone-200 print:block">
+          <p className="border-b border-stone-200 bg-white py-2 text-center text-sm font-bold uppercase tracking-wide text-brand-800">
+            Regras do Simples Nacional — Opção e Exclusão
+          </p>
+          <div className="grid grid-cols-4 text-center text-white">
+            <div className="bg-brand-700 px-2 py-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide">Janela de Opção</p>
+              <p className="mt-1 text-sm font-bold">01 a 30/09/2026</p>
+            </div>
+            <div className="bg-brand-700 px-2 py-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide">Início dos Efeitos</p>
+              <p className="mt-1 text-sm font-bold">1º de Janeiro/2027</p>
+            </div>
+            <div className="bg-brand-700 px-2 py-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide">Cancelamento/Desistência</p>
+              <p className="mt-1 text-sm font-bold">até 30/11/2026</p>
+            </div>
+            <div className="bg-gold-400 px-2 py-3 text-brand-900">
+              <p className="text-[10px] font-semibold uppercase tracking-wide">Renovação</p>
+              <p className="mt-1 text-sm font-bold">Semestral</p>
+            </div>
           </div>
-          <div className="bg-brand-700 px-2 py-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wide">Início dos Efeitos</p>
-            <p className="mt-1 text-sm font-bold">1º de Janeiro/2027</p>
-          </div>
-          <div className="bg-brand-700 px-2 py-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wide">Cancelamento/Desistência</p>
-            <p className="mt-1 text-sm font-bold">até 30/11/2026</p>
-          </div>
-          <div className="bg-gold-400 px-2 py-3 text-brand-900">
-            <p className="text-[10px] font-semibold uppercase tracking-wide">Renovação</p>
-            <p className="mt-1 text-sm font-bold">Semestral</p>
+          <p className="bg-white py-2 text-center text-[11px] italic text-stone-500">
+            Contador(a) responsável: Kauane Gomes · Data da análise: {dataHoje}
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-brand-800 px-4 py-2 text-[11px] text-white">
+            <span>Tel: (85) 99427-6469</span>
+            <span>Email: contabilidade@somoseleven.com</span>
+            <span>@eleven.contabilidade</span>
           </div>
         </div>
-        <p className="bg-white py-2 text-center text-[11px] italic text-stone-500">
-          Contador(a) responsável: Kauane Gomes · Data da análise: {dataHoje}
-        </p>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-brand-800 px-4 py-2 text-[11px] text-white">
-          <span>Tel: (85) 99427-6469</span>
-          <span>Email: contabilidade@somoseleven.com</span>
-          <span>@eleven.contabilidade</span>
-        </div>
-      </div>
+      )}
 
       <div className="print-avoid-break rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center gap-2">

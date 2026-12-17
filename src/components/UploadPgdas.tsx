@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { FileUp, Loader2, CheckCircle2, AlertTriangle, Eraser } from 'lucide-react';
 import { extrairDadosPgdas } from '../lib/pgdasParser';
-import type { DadosEmpresa, DadosExtraidosPgdas } from '../lib/types';
+import type { DadosEmpresa, DadosExtraidosPgdas, SetorAtividade } from '../lib/types';
 import { formatarMoeda } from '../lib/format';
 import { novaDadosEmpresa } from '../lib/defaults';
 
@@ -10,6 +10,12 @@ interface Props {
   onChange: (dados: DadosEmpresa) => void;
   onAplicado?: () => void;
 }
+
+const SETOR_LABEL: Record<SetorAtividade, string> = {
+  comercio: 'Comércio',
+  industria: 'Indústria',
+  servicos: 'Serviços',
+};
 
 export function UploadPgdas({ dados, onChange, onAplicado }: Props) {
   const [carregando, setCarregando] = useState(false);
@@ -63,6 +69,8 @@ export function UploadPgdas({ dados, onChange, onAplicado }: Props) {
       faturamentoMensal: extraido.faturamentoMensal ?? dados.faturamentoMensal,
       folhaPagamento12m: extraido.folhaPagamento12m ?? dados.folhaPagamento12m,
       anexoSimples: extraido.anexo ?? dados.anexoSimples,
+      atividadeSujeitaFatorR: extraido.atividadeSujeitaFatorR ?? dados.atividadeSujeitaFatorR,
+      setor: extraido.setor ?? dados.setor,
     });
     setAplicado(true);
     setTimeout(() => {
@@ -191,7 +199,18 @@ export function UploadPgdas({ dados, onChange, onAplicado }: Props) {
             </div>
             <div>
               <dt className="text-stone-500">Anexo</dt>
-              <dd className="font-medium text-stone-800">{extraido.anexo ?? '—'}</dd>
+              <dd className="font-medium text-stone-800">
+                {extraido.anexo ? `Anexo ${extraido.anexo}` : '—'}
+                {extraido.anexo && (extraido.anexo === 'III' || extraido.anexo === 'V') && (
+                  <span className="ml-1 font-normal text-stone-400">
+                    ({extraido.atividadeSujeitaFatorR ? 'sujeito ao Fator R' : 'Fator R não se aplica'})
+                  </span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-stone-500">Setor</dt>
+              <dd className="font-medium text-stone-800">{extraido.setor ? SETOR_LABEL[extraido.setor] : '—'}</dd>
             </div>
             <div>
               <dt className="text-stone-500">Valor do DAS</dt>
