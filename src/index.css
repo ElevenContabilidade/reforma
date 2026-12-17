@@ -45,6 +45,10 @@ body {
 }
 
 @media print {
+  @page {
+    margin: 6mm;
+  }
+
   .no-print {
     display: none !important;
   }
