@@ -42,8 +42,12 @@ export function Dashboard({ dados }: Props) {
     // cliques neles não fariam nada.
     clone.querySelectorAll('.no-print').forEach((el) => el.remove());
 
+    // O href de um <link> precisa ser reescrito para a URL absoluta: copiar o
+    // outerHTML original manteria o caminho relativo (ex.: "/assets/x.css"),
+    // que não resolve dentro do documento blob: desta nova aba — o resultado
+    // seria uma página sem nenhum estilo aplicado (logo e layout gigantes).
     const estilos = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-      .map((el) => el.outerHTML)
+      .map((el) => (el instanceof HTMLLinkElement ? `<link rel="stylesheet" href="${el.href}">` : el.outerHTML))
       .join('\n');
     const titulo = `Simulador da Reforma Tributária - ${dados.nomeCliente || 'Cliente'}`.replace(/[<>&]/g, '');
     // O disparo do print() fica dentro da própria página gerada (em vez de a
