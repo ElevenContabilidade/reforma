@@ -16,14 +16,45 @@ function paraNumero(valor: string): number {
   return Number.isFinite(num) ? num : 0;
 }
 
+function escapeRegex(texto: string): string {
+  return texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Constrói um regex que casa um rótulo tolerando espaçamento irregular entre
+ * palavras — a extração do PDF insere múltiplos espaços entre palavras
+ * distantes no layout original, então um espaço único literal nunca acharia
+ * o texto real do extrato. */
+function regexDoRotulo(rotuloNorm: string): RegExp {
+  const padrao = rotuloNorm.split(/\s+/).map(escapeRegex).join('\\s+');
+  return new RegExp(padrao);
+}
+
 function buscarValorAposRotulo(textoNormalizado: string, textoOriginal: string, rotulos: string[]): number | undefined {
   for (const rotulo of rotulos) {
-    const rotuloNorm = normalizar(rotulo);
-    const idx = textoNormalizado.indexOf(rotuloNorm);
-    if (idx === -1) continue;
-    const trecho = textoOriginal.slice(idx, idx + rotulo.length + 120);
-    const match = trecho.match(/R?\$?\s*([\d.]{1,15},\d{2})/);
-    if (match) return paraNumero(match[1]);
+    const match = textoNormalizado.match(regexDoRotulo(normalizar(rotulo)));
+    if (!match || match.index === undefined) continue;
+    const trecho = textoOriginal.slice(match.index, match.index + match[0].length + 120);
+    const valor = trecho.match(/R?\$?\s*([\d.]{1,15},\d{2})/);
+    if (valor) return paraNumero(valor[1]);
+  }
+  return undefined;
+}
+
+/**
+ * Extrai o "Total do Débito Exigível (R$)" (valor do DAS a pagar). Essa
+ * linha do extrato vem no formato padrão de 9 colunas do PGDAS-D — os
+ * cabeçalhos (IRPJ, CSLL, COFINS, PIS/Pasep, INSS/CPP, ICMS, IPI, ISS,
+ * Total) primeiro, e só depois os 9 valores na mesma ordem — então o valor
+ * do Total é sempre o 9º número da sequência, nunca o primeiro.
+ */
+function detectarValorDas(textoNormalizado: string, textoOriginal: string): number | undefined {
+  const rotulos = ['Total do Debito Exigivel', 'Valor total do debito', 'Total Geral do Debito'];
+  for (const rotulo of rotulos) {
+    const match = textoNormalizado.match(regexDoRotulo(normalizar(rotulo)));
+    if (!match || match.index === undefined) continue;
+    const janela = textoOriginal.slice(match.index, match.index + 600);
+    const valores = [...janela.matchAll(/R?\$?\s*([\d.]{1,15},\d{2})/g)].slice(0, 9);
+    if (valores.length === 9) return paraNumero(valores[8][1]);
   }
   return undefined;
 }
@@ -115,7 +146,9 @@ function detectarAnexoEFatorR(textoNormalizado: string): {
 }
 
 function detectarCompetencia(textoOriginal: string): string | undefined {
-  const match = textoOriginal.match(/(?:per[ií]odo de apura[çc][ãa]o|compet[êe]ncia)\D{0,15}(\d{2}\/\d{4})/i);
+  const match = textoOriginal.match(
+    /(?:per[ií]odo\s+de\s+apura[çc][ãa]o|compet[êe]ncia)\D{0,15}(\d{2}\/\d{4})/i,
+  );
   return match?.[1];
 }
 
@@ -157,15 +190,12 @@ export async function extrairDadosPgdas(arquivo: File): Promise<DadosExtraidosPg
 
   const folhaPagamento12m = buscarValorAposRotulo(textoNormalizado, textoCompleto, [
     'FS12',
+    'Total de Folhas de Salarios Anteriores',
     'Folha de Salarios incluidos encargos',
     'Massa Salarial',
   ]);
 
-  const valorDas = buscarValorAposRotulo(textoNormalizado, textoCompleto, [
-    'Valor total do debito',
-    'Total Geral do Debito',
-    'Valor do DAS',
-  ]);
+  const valorDas = detectarValorDas(textoNormalizado, textoCompleto);
 
   const { anexo, atividadeSujeitaFatorR, setor } = detectarAnexoEFatorR(textoNormalizado);
   const competencia = detectarCompetencia(textoCompleto);
