@@ -55,6 +55,7 @@ export function mesclarEmpresa(a: CarteiraEmpresa, b: CarteiraEmpresa): Carteira
     razaoSocial: a.razaoSocial || b.razaoSocial,
     telefoneWhatsapp: a.telefoneWhatsapp || b.telefoneWhatsapp,
     observacoes: a.observacoes || b.observacoes,
+    responsavel: a.responsavel || b.responsavel,
     apuracoes: ordenar([...apuracoes.values()]),
     guias: [...guias.values()],
     situacaoFiscal: sfA && sfB ? (sfA.dataReferencia >= sfB.dataReferencia ? sfA : sfB) : (sfA ?? sfB),
@@ -175,6 +176,28 @@ export function removerApuracao(lista: CarteiraEmpresa[], cnpj: string, competen
       .map((e) => (e.cnpj === cnpj ? { ...e, apuracoes: e.apuracoes.filter((a) => a.competencia !== competencia) } : e))
       .filter((e) => e.apuracoes.length > 0 || e.situacaoFiscal || (e.guias ?? []).length > 0),
   );
+}
+
+// ---------- Responsável pelo relatório ----------
+
+const CHAVE_RESPONSAVEL = 'reforma-tributaria:responsavel-padrao';
+export const RESPONSAVEL_PADRAO = 'Kauane Gomes';
+
+/** Último nome de responsável digitado: vira o padrão das empresas sem responsável definido. */
+export function responsavelPadrao(): string {
+  try {
+    return localStorage.getItem(CHAVE_RESPONSAVEL) || RESPONSAVEL_PADRAO;
+  } catch {
+    return RESPONSAVEL_PADRAO;
+  }
+}
+
+export function lembrarResponsavel(nome: string) {
+  try {
+    if (nome.trim()) localStorage.setItem(CHAVE_RESPONSAVEL, nome.trim());
+  } catch {
+    // sem storage: só esta empresa guarda o nome
+  }
 }
 
 // ---------- Datas e vencimento ----------

@@ -123,6 +123,7 @@ export interface CarteiraEmpresa {
   razaoSocial: string;
   telefoneWhatsapp?: string;
   observacoes?: string;
+  responsavel?: string; // contador(a) responsável exibido no rodapé do relatório
   apuracoes: ApuracaoPgdas[];
   situacaoFiscal?: SituacaoFiscal;
   guias?: GuiaMensal[];

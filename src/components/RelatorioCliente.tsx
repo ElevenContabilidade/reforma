@@ -33,6 +33,8 @@ import {
   incluirGuias,
   removerGuia,
   incluirSituacaoFiscal,
+  lembrarResponsavel,
+  responsavelPadrao,
   gravarCarteira,
   mesclarCarteiras,
   isoParaBr,
@@ -150,10 +152,10 @@ function CabecalhoDocumento({ titulo, empresa, linha }: { titulo: string; empres
   );
 }
 
-function RodapeDocumento({ fonte }: { fonte: string }) {
+function RodapeDocumento({ fonte, responsavel }: { fonte: string; responsavel: string }) {
   return (
     <footer className="print-avoid-break overflow-hidden rounded-xl">
-      <p className="bg-white py-2 text-center text-[11px] italic text-stone-500">Contador(a) responsável: Kauane Gomes · Fonte: {fonte}</p>
+      <p className="bg-white py-2 text-center text-[11px] italic text-stone-500">Contador(a) responsável: {responsavel} · Fonte: {fonte}</p>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-brand-800 px-4 py-2 text-[11px] text-white">
         <span>Tel: (85) 99427-6469</span>
         <span>Email: contabilidade@somoseleven.com</span>
@@ -845,6 +847,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const empresa = carteira.find((e) => e.cnpj === cnpjSel) ?? carteira[0];
+  const nomeResponsavel = empresa?.responsavel?.trim() || responsavelPadrao();
   const apuracoes = useMemo(() => empresa?.apuracoes ?? [], [empresa]);
   const atual = apuracoes.find((a) => a.competencia === compSel) ?? apuracoes[apuracoes.length - 1];
   const situacaoFiscal = empresa?.situacaoFiscal;
@@ -1277,7 +1280,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
                 }`
               : 'Débitos em aberto: suba também o PDF do Relatório de Situação Fiscal do e-CAC desta empresa. O PGDAS não informa débitos.'}
           </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-stone-700">Empresa</span>
               <select
@@ -1310,6 +1313,19 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium text-stone-700">Contador(a) responsável</span>
+              <input
+                type="text"
+                className="rounded-lg border border-stone-300 bg-white px-3 py-2"
+                placeholder={responsavelPadrao()}
+                value={empresa.responsavel ?? nomeResponsavel}
+                onChange={(e) => {
+                  lembrarResponsavel(e.target.value);
+                  setCarteira(atualizarEmpresa(carteira, empresa.cnpj, { responsavel: e.target.value }));
+                }}
+              />
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-stone-700">WhatsApp do cliente</span>
@@ -1416,7 +1432,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
             texto={atrasadas.length === 0 ? 'As guias abaixo estão em dia ou a vencer.' : 'Detalhamento no histórico abaixo. Regularize o quanto antes para evitar o aumento de multa e juros.'}
           />
           <SecaoHistorico linhas={linhas} competenciaDestaque={competenciaRef} situacaoFiscal={situacaoFiscal} acoes={acoesHistorico} />
-          <RodapeDocumento fonte={situacaoFiscal ? 'Relatório de Situação Fiscal (e-CAC) e guias do mês' : 'guias do mês (DCTFWeb / FGTS Digital)'} />
+          <RodapeDocumento responsavel={nomeResponsavel} fonte={situacaoFiscal ? 'Relatório de Situação Fiscal (e-CAC) e guias do mês' : 'guias do mês (DCTFWeb / FGTS Digital)'} />
         </article>
       </div>
     );
@@ -1701,6 +1717,7 @@ export function RelatorioCliente({ cnpjSugerido }: { cnpjSugerido?: string }) {
         </Secao>
 
         <RodapeDocumento
+          responsavel={nomeResponsavel}
           fonte={`declaração do PGDAS-D${atual.numeroDeclaracao ? ` nº ${atual.numeroDeclaracao}` : ''}${atual.dataTransmissao ? `, transmitida em ${atual.dataTransmissao}` : ''}${situacaoFiscal ? ' e Relatório de Situação Fiscal (e-CAC)' : ''}`}
         />
       </article>
